@@ -11,6 +11,8 @@ final class ChatViewModel {
     var pendingAttachments: [ChatImageAttachment] = []
     var pendingDocumentAttachments: [ChatDocumentAttachment] = []
     var capabilityWarning: String?
+    /// Set when Send cannot start. The composer is left unchanged.
+    var sendNotice: SendNotice?
     /// Non-vision model pick awaiting user confirmation when the thread (or composer) has images.
     private(set) var pendingModelSwitch: PendingModelSwitch?
     var pendingMemoryProposalsByMessageID: [UUID: [MemoryProposal]] = [:]
@@ -52,7 +54,7 @@ final class ChatViewModel {
 
     internal let conversation: Conversation
     internal let modelContext: ModelContext
-    private let providerStore: ProviderStore
+    let providerStore: ProviderStore
     private let webSearchStore: WebSearchStore
     internal let rulesStore: RulesStore
     internal let memoryStore: MemoryStore
@@ -437,19 +439,24 @@ final class ChatViewModel {
     // Proposal action/capture helpers live in ChatViewModel+Proposals.swift.
 
     func send() {
+        switch SendPreflight.evaluate(sendInput()) {
+        case .ignore:
+            return
+        case .capability(let message):
+            capabilityWarning = message
+            return
+        case .blocked(let notice):
+            keepUnsentDraft()
+            sendNotice = notice
+            Haptics.warning()
+            return
+        case .proceed:
+            break
+        }
+
         let rawText = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
         let images = pendingAttachments
         let documents = pendingDocumentAttachments
-        guard !rawText.isEmpty || !images.isEmpty || !documents.isEmpty, !isStreaming else { return }
-
-        if !images.isEmpty, !supportsVision {
-            capabilityWarning = ChatServiceError.modelLacksVision.errorDescription
-            return
-        }
-        if !documents.isEmpty, !supportsFiles {
-            capabilityWarning = ChatServiceError.modelLacksFiles.errorDescription
-            return
-        }
 
         let skills = fetchSkillMatches()
         let resolution = SkillResolver.resolve(text: rawText, skills: skills)
@@ -627,7 +634,7 @@ final class ChatViewModel {
         if let immediateError {
             assistantMessage.isStreaming = false
             assistantMessage.completedAt = .now
-            assistantMessage.errorMessage = ChatServiceError.userFacingMessage(for: immediateError)
+            assistantMessage.record(ChatErrorCard.classify(immediateError))
             conversation.updatedAt = .now
             try? modelContext.save()
             return

@@ -17,6 +17,7 @@ struct ChatView: View {
     @Query(sort: \Skill.name) private var skills: [Skill]
     @State private var viewModel: ChatViewModel?
     @State private var showingModelPicker = false
+    @State private var fixingProvider: ConfiguredProvider?
     @State private var showingNewSkill = false
     @State private var showingVoiceMode = false
     /// Shared with the message list so Send re-attaches follow-to-bottom.
@@ -33,7 +34,15 @@ struct ChatView: View {
                     ChatMessageListView(
                         conversation: conversation,
                         viewModel: viewModel,
-                        stickToBottom: $stickToBottom
+                        stickToBottom: $stickToBottom,
+                        onFixAPIKey: { providerID in
+                            if let provider = providerStore.provider(withID: providerID) {
+                                fixingProvider = provider
+                            } else {
+                                showingModelPicker = true
+                            }
+                        },
+                        onChooseModel: { showingModelPicker = true }
                     )
 
                     if conversation.messages.isEmpty {
@@ -200,6 +209,37 @@ struct ChatView: View {
         } message: {
             Text(viewModel?.pendingModelSwitch?.message ?? "")
         }
+        .alert(
+            viewModel?.sendNotice?.title ?? "Can't send",
+            isPresented: Binding(
+                get: { viewModel?.sendNotice != nil },
+                set: { if !$0 { viewModel?.dismissSendNotice() } }
+            )
+        ) {
+            Button("Cancel", role: .cancel) {
+                viewModel?.dismissSendNotice()
+            }
+            Button(viewModel?.sendNotice?.actionTitle ?? "OK") {
+                let notice = viewModel?.sendNotice
+                viewModel?.dismissSendNotice()
+                switch notice {
+                case .fixAPIKey(let providerID, _):
+                    fixingProvider = providerStore.provider(withID: providerID)
+                    if fixingProvider == nil {
+                        showingModelPicker = true
+                    }
+                case .modelUnavailable, .none:
+                    showingModelPicker = true
+                }
+            }
+        } message: {
+            Text(viewModel?.sendNotice?.message ?? "")
+        }
+        .sheet(item: $fixingProvider) { provider in
+            NavigationStack {
+                ProviderDetailView(provider: provider)
+            }
+        }
         .overlay(alignment: .top) {
             if let viewModel, let message = viewModel.compactStatusMessage {
                 CompactStatusToast(message: message)
@@ -340,6 +380,8 @@ private struct ChatMessageListView: View {
     let conversation: Conversation
     let viewModel: ChatViewModel
     @Binding var stickToBottom: Bool
+    var onFixAPIKey: (String) -> Void = { _ in }
+    var onChooseModel: () -> Void = {}
 
     /// True while the user is dragging/decelerating the message list.
     @State private var isInteractivelyScrolling = false
@@ -475,6 +517,28 @@ private struct ChatMessageListView: View {
         }
     }
 
+    private func canRestoreDraft(for message: ChatMessage) -> Bool {
+        guard message.role == .user, !viewModel.isStreaming else { return false }
+        let sorted = conversation.sortedMessages
+        guard sorted.count >= 2 else { return false }
+        let assistant = sorted[sorted.count - 1]
+        let user = sorted[sorted.count - 2]
+        return assistant.role == .assistant
+            && assistant.errorMessage != nil
+            && user.id == message.id
+    }
+
+    private func handleErrorAction(for message: ChatMessage) {
+        switch message.errorAction ?? .retry {
+        case .fixAPIKey:
+            onFixAPIKey(message.providerID ?? conversation.providerID)
+        case .chooseModel:
+            onChooseModel()
+        case .tryAgain, .retry:
+            viewModel.regenerateLastReply()
+        }
+    }
+
     private func messageRow(_ message: ChatMessage, lastMessageID: UUID?) -> some View {
         MessageBubbleView(
             message: message,
@@ -508,6 +572,13 @@ private struct ChatMessageListView: View {
             canEdit: !viewModel.isStreaming,
             onBeginEdit: {
                 viewModel.beginEditing(message)
+            },
+            canRestoreDraft: canRestoreDraft(for: message),
+            onRestoreDraft: {
+                viewModel.restoreFailedDraft()
+            },
+            onErrorAction: {
+                handleErrorAction(for: message)
             }
         )
     }

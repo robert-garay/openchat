@@ -364,7 +364,7 @@ final class BackgroundGenerationService {
     ) {
         message.isStreaming = false
         message.completedAt = .now
-        message.errorMessage = ChatServiceError.userFacingMessage(for: error)
+        message.record(ChatErrorCard.classify(error))
         message.isUnread = visibleConversationID != conversation.id
         conversation.updatedAt = .now
         try? modelContext.save()

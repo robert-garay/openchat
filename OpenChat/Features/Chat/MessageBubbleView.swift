@@ -23,6 +23,9 @@ struct MessageBubbleView: View {
     let onRetry: () -> Void
     var canEdit: Bool = false
     var onBeginEdit: (() -> Void)? = nil
+    var canRestoreDraft: Bool = false
+    var onRestoreDraft: (() -> Void)? = nil
+    var onErrorAction: (() -> Void)? = nil
 
     #if canImport(UIKit)
     @State private var previewAttachment: ChatImageAttachment?
@@ -107,6 +110,14 @@ struct MessageBubbleView: View {
                             }
                         }
                         #endif
+                }
+                if canRestoreDraft {
+                    Button("Edit") {
+                        onRestoreDraft?()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
+                    .accessibilityHint("Puts this message back in the composer")
                 }
             }
         }
@@ -206,11 +217,15 @@ struct MessageBubbleView: View {
                 }
 
                 if let errorMessage = message.errorMessage {
-                    VStack(alignment: .leading, spacing: 10) {
-                        StaticMarkdownMessageView(content: errorMessage)
-                        Button("Retry", action: onRetry)
-                            .font(.subheadline.weight(.semibold))
-                            .buttonStyle(.bordered)
+                    ChatErrorCardView(
+                        cause: ChatErrorCard.displayCause(errorMessage),
+                        actionTitle: (message.errorAction ?? .retry).title
+                    ) {
+                        if let onErrorAction {
+                            onErrorAction()
+                        } else {
+                            onRetry()
+                        }
                     }
                 }
             }

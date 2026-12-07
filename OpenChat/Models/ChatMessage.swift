@@ -24,6 +24,8 @@ final class ChatMessage {
     var createdAt: Date
     var isStreaming: Bool
     var errorMessage: String?
+    /// `ChatErrorAction` raw value. Nil on turns saved before error cards.
+    var errorActionRaw: String?
     /// Timestamp when streaming finished. Nil for user/system turns or in-progress assistant turns.
     var completedAt: Date?
     /// True for assistant turns generated while the conversation was not visible.
@@ -49,6 +51,11 @@ final class ChatMessage {
     var role: MessageRole {
         get { MessageRole(rawValue: roleRaw) ?? .user }
         set { roleRaw = newValue.rawValue }
+    }
+
+    var errorAction: ChatErrorAction? {
+        get { errorActionRaw.flatMap(ChatErrorAction.init(rawValue:)) }
+        set { errorActionRaw = newValue?.rawValue }
     }
 
     var origin: MessageOrigin {
