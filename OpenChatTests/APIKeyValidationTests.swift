@@ -1,7 +1,7 @@
 import XCTest
 @testable import OpenChat
 
-private final class KeyCheckMock: MockURLProtocol {}
+final class KeyCheckMock: MockURLProtocol {}
 
 final class APIKeyValidationTests: XCTestCase {
     override func setUp() {
