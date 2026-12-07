@@ -21,11 +21,18 @@ struct ChatCompletionResult: Equatable, Sendable {
     var text: String
     var toolCalls: [ChatToolCall]
     var images: [ChatImageAttachment]
+    var metadata: ChatResponseMetadata?
 
-    init(text: String, toolCalls: [ChatToolCall] = [], images: [ChatImageAttachment] = []) {
+    init(
+        text: String,
+        toolCalls: [ChatToolCall] = [],
+        images: [ChatImageAttachment] = [],
+        metadata: ChatResponseMetadata? = nil
+    ) {
         self.text = text
         self.toolCalls = toolCalls
         self.images = images
+        self.metadata = metadata
     }
 
     var hasToolCalls: Bool { !toolCalls.isEmpty }
@@ -36,4 +43,5 @@ struct ChatCompletionResult: Equatable, Sendable {
 enum ChatStreamEvent: Equatable, Sendable {
     case text(String)
     case images([ChatImageAttachment])
+    case metadata(ChatResponseMetadata)
 }

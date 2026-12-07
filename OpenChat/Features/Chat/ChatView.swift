@@ -591,7 +591,8 @@ private struct ChatMessageListView: View {
             },
             onErrorAction: {
                 handleErrorAction(for: message)
-            }
+            },
+            providerName: viewModel.provider(for: message)?.name
         )
     }
 

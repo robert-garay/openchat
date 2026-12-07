@@ -12,6 +12,7 @@ class MockURLProtocol: URLProtocol, @unchecked Sendable {
         let contentType: String?
         let error: Error?
         var dropAfterBody: Bool = false
+        var headerFields: [String: String] = [:]
     }
 
     private struct Store {
@@ -52,9 +53,11 @@ class MockURLProtocol: URLProtocol, @unchecked Sendable {
         return stores[storeKey]?.capturedRequest
     }
 
-    class func enqueue(sse: String) {
+    class func enqueue(sse: String, headers: [String: String] = [:]) {
         mutate { store in
-            store.stubs.append(Stub(body: Data(sse.utf8), contentType: "text/event-stream", error: nil))
+            store.stubs.append(
+                Stub(body: Data(sse.utf8), contentType: "text/event-stream", error: nil, headerFields: headers)
+            )
         }
     }
 
@@ -127,7 +130,7 @@ class MockURLProtocol: URLProtocol, @unchecked Sendable {
                     url: request.url!,
                     statusCode: 200,
                     httpVersion: "HTTP/1.1",
-                    headerFields: ["Content-Type": stub.contentType ?? "application/json"]
+                    headerFields: headerFields(contentType: stub.contentType, extra: stub.headerFields)
                 )!
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
                 client?.urlProtocol(self, didLoad: body)
@@ -148,7 +151,7 @@ class MockURLProtocol: URLProtocol, @unchecked Sendable {
             url: request.url!,
             statusCode: 200,
             httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": stub.contentType ?? "application/json"]
+            headerFields: headerFields(contentType: stub.contentType, extra: stub.headerFields)
         )!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: stub.body ?? Data())
@@ -156,6 +159,14 @@ class MockURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+
+    private func headerFields(contentType: String?, extra: [String: String]) -> [String: String] {
+        var headers = ["Content-Type": contentType ?? "application/json"]
+        for (key, value) in extra {
+            headers[key] = value
+        }
+        return headers
+    }
 }
 
 /// Isolated stub queue for ProviderStore catalog fetches so they cannot

@@ -306,6 +306,8 @@ extension BackgroundGenerationService {
                     images,
                     into: assistantMessage.imageAttachments
                 )
+            case .metadata(let metadata):
+                assistantMessage.apply(metadata)
             }
         }
     }

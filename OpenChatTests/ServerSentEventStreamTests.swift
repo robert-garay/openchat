@@ -26,10 +26,10 @@ final class ServerSentEventStreamTests: XCTestCase {
         return URLSession(configuration: configuration)
     }
 
-    private func collect(_ stream: AsyncThrowingStream<String, Error>) async throws -> [String] {
+    private func collect(_ stream: AsyncThrowingStream<SSEServerEvent, Error>) async throws -> [String] {
         var payloads: [String] = []
-        for try await payload in stream {
-            payloads.append(payload)
+        for try await event in stream {
+            payloads.append(event.data)
         }
         return payloads
     }
@@ -79,8 +79,8 @@ final class ServerSentEventStreamTests: XCTestCase {
         var payloads: [String] = []
         var thrown: Error?
         do {
-            for try await payload in stream {
-                payloads.append(payload)
+            for try await event in stream {
+                payloads.append(event.data)
             }
         } catch {
             thrown = error

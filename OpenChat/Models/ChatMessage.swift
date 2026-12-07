@@ -33,7 +33,14 @@ final class ChatMessage {
     /// Provider that generated this assistant turn. Nil for user/system or legacy rows.
     var providerID: String?
     /// Model that generated this assistant turn. Nil for user/system or legacy rows.
+    /// This is the model that was requested, not necessarily the one that answered.
     var modelID: String?
+    /// `model` field from the provider response, when it sent one.
+    var returnedModelID: String?
+    /// Provider response id (`id` on the completion or message).
+    var responseID: String?
+    /// Provider request id (`x-request-id`, or Anthropic `request-id`).
+    var requestID: String?
     /// JSON-encoded `[ChatImageAttachment]` for multimodal user or assistant turns.
     var attachmentsData: Data?
     /// JSON-encoded `[ChatDocumentAttachment]` for PDF-bearing user turns.
