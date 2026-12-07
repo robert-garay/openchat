@@ -22,7 +22,8 @@ final class DraftPreservationTests: XCTestCase {
         providerStore = ProviderStore(
             defaults: defaults,
             openRouterClient: OpenRouterModelsClient(session: session),
-            modelsClient: ProviderModelsClient(session: session)
+            modelsClient: ProviderModelsClient(session: session),
+            apiKeyChecker: .accepting
         )
         let container = try ModelContainer(
             for: Conversation.self, ChatMessage.self, MemoryItem.self, RuleItem.self, Skill.self,

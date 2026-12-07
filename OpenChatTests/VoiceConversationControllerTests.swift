@@ -35,7 +35,8 @@ struct VoiceConversationControllerTests {
         let providerStore = ProviderStore(
             defaults: UserDefaults(suiteName: "com.openchat.tests.voice.providers.\(suiteID)")!,
             openRouterClient: OpenRouterModelsClient(session: urlSession),
-            modelsClient: ProviderModelsClient(session: urlSession)
+            modelsClient: ProviderModelsClient(session: urlSession),
+            apiKeyChecker: .accepting
         )
         let template = try #require(ProviderTemplate.template(for: "openai"))
         providerStore.addFromTemplate(template)

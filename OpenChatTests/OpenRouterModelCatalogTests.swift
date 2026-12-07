@@ -353,7 +353,8 @@ final class OpenRouterModelCatalogTests: XCTestCase {
         let store = ProviderStore(
             defaults: defaults,
             openRouterClient: OpenRouterModelsClient(session: session),
-            modelsClient: ProviderModelsClient(session: session)
+            modelsClient: ProviderModelsClient(session: session),
+            apiKeyChecker: .accepting
         )
         store.addFromTemplate(ProviderTemplate.template(for: "openrouter")!)
         store.setAPIKey("sk-or-test", for: store.provider(withID: "openrouter")!)

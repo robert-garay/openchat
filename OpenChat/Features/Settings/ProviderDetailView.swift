@@ -28,6 +28,9 @@ struct ProviderDetailView: View {
                     draftKey: $apiKey,
                     helpURL: provider.template?.keyHelpURL,
                     helpProviderName: provider.name,
+                    checkStatus: providerStore.apiKeyStatus[provider.id],
+                    isCheckingKey: providerStore.apiKeyChecksInFlight.contains(provider.id),
+                    onRetryKeyCheck: { providerStore.recheckAPIKey(for: provider) },
                     onRequestReplace: {
                         apiKey = ""
                         showingAddNewKeyDialog = true

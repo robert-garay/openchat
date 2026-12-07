@@ -13,6 +13,7 @@ class MockURLProtocol: URLProtocol, @unchecked Sendable {
         let error: Error?
         var dropAfterBody: Bool = false
         var headerFields: [String: String] = [:]
+        var statusCode: Int = 200
     }
 
     private struct Store {
@@ -61,9 +62,11 @@ class MockURLProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
-    class func enqueue(json: String) {
+    class func enqueue(json: String, statusCode: Int = 200) {
         mutate { store in
-            store.stubs.append(Stub(body: Data(json.utf8), contentType: "application/json", error: nil))
+            store.stubs.append(
+                Stub(body: Data(json.utf8), contentType: "application/json", error: nil, statusCode: statusCode)
+            )
         }
     }
 
@@ -149,7 +152,7 @@ class MockURLProtocol: URLProtocol, @unchecked Sendable {
         }
         let response = HTTPURLResponse(
             url: request.url!,
-            statusCode: 200,
+            statusCode: stub.statusCode,
             httpVersion: "HTTP/1.1",
             headerFields: headerFields(contentType: stub.contentType, extra: stub.headerFields)
         )!
