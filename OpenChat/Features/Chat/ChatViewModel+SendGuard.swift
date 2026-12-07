@@ -65,7 +65,25 @@ extension ChatViewModel {
             modelFound: currentModel != nil,
             requiresAPIKey: provider?.requiresAPIKey ?? false,
             hasAPIKey: hasKey,
-            isModelLocked: false
+            isModelLocked: conversation.isModelLocked
         )
+    }
+
+    /// Provider, model, and key, ignoring whatever is in the composer.
+    func modelAvailabilityNotice() -> SendNotice? {
+        var input = sendInput()
+        input.hasContent = true
+        input.isStreaming = false
+        input.hasImages = false
+        input.hasDocuments = false
+        guard case .blocked(let notice) = SendPreflight.evaluate(input) else { return nil }
+        return notice
+    }
+
+    func setModelLocked(_ locked: Bool) {
+        guard conversation.isModelLocked != locked else { return }
+        conversation.isModelLocked = locked
+        conversation.updatedAt = .now
+        try? modelContext.save()
     }
 }

@@ -119,6 +119,12 @@ struct ChatView: View {
                                     cornerRadius: 4
                                 )
                             }
+                            if conversation.isModelLocked {
+                                Image(systemName: "lock.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("Locked")
+                            }
                             Text(viewModel.currentModel?.displayName ?? "Choose Model")
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(1)
@@ -134,7 +140,9 @@ struct ChatView: View {
                         .foregroundStyle(.primary)
                     }
                     .accessibilityLabel(
-                        "Model: \(viewModel.currentModel?.displayName ?? "Choose Model")"
+                        conversation.isModelLocked
+                            ? "Model locked: \(viewModel.currentModel?.displayName ?? conversation.modelID)"
+                            : "Model: \(viewModel.currentModel?.displayName ?? "Choose Model")"
                     )
                     .accessibilityHint("Opens the model picker")
                 }
@@ -168,6 +176,10 @@ struct ChatView: View {
                 ModelPickerSheet(
                     currentProviderID: conversation.providerID,
                     currentModelID: conversation.modelID,
+                    isModelLocked: Binding(
+                        get: { conversation.isModelLocked },
+                        set: { viewModel.setModelLocked($0) }
+                    ),
                     onSelect: viewModel.selectModel
                 )
             }

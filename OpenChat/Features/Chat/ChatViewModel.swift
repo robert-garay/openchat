@@ -32,9 +32,13 @@ final class ChatViewModel {
         var clearsPendingAttachments: Bool
         var omitsThreadImages: Bool
         var omitsThreadDocuments: Bool
+        var requiresLockApproval: Bool
 
         var message: String {
             var parts: [String] = []
+            if requiresLockApproval {
+                parts.append("This chat is locked to the current model. Switch only if you want to approve a replacement.")
+            }
             if omitsThreadImages {
                 parts.append(
                     "\(modelDisplayName) can’t process images. Photos already in this chat stay visible but won’t be sent until you switch back to a vision model."
@@ -305,7 +309,8 @@ final class ChatViewModel {
         let omitsThreadImages = !targetSupportsVision && hasThreadImages && leavingVision
         let omitsThreadDocuments = !targetSupportsFiles && hasThreadDocuments && leavingFiles
 
-        let needsConfirmation = omitsThreadImages || omitsThreadDocuments || clearsPendingAttachments
+        let requiresLockApproval = conversation.isModelLocked
+        let needsConfirmation = requiresLockApproval || omitsThreadImages || omitsThreadDocuments || clearsPendingAttachments
         if needsConfirmation {
             pendingModelSwitch = PendingModelSwitch(
                 providerID: providerID,
@@ -313,7 +318,8 @@ final class ChatViewModel {
                 modelDisplayName: model?.displayName ?? "This model",
                 clearsPendingAttachments: clearsPendingAttachments,
                 omitsThreadImages: omitsThreadImages,
-                omitsThreadDocuments: omitsThreadDocuments
+                omitsThreadDocuments: omitsThreadDocuments,
+                requiresLockApproval: requiresLockApproval
             )
             return
         }
@@ -425,6 +431,8 @@ final class ChatViewModel {
         }
     }
 
+    /// The only place a chat's stored provider and model change after the chat is created.
+    /// Catalog refresh must not call this. Callers are confirmed picker selections.
     private func applyModelSelection(providerID: String, modelID: String, clearPendingAttachments: Bool) {
         conversation.providerID = providerID
         conversation.modelID = modelID
@@ -545,6 +553,11 @@ final class ChatViewModel {
 
     func regenerateLastReply() {
         guard !isStreaming else { return }
+        if let notice = modelAvailabilityNotice() {
+            sendNotice = notice
+            Haptics.warning()
+            return
+        }
         let sorted = conversation.sortedMessages
         guard let last = sorted.last, last.role == .assistant else { return }
         modelContext.delete(last)
