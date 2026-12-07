@@ -735,7 +735,7 @@ extension ProviderStore {
             } catch {
                 status = .unreachable
             }
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, provider(withID: provider.id) != nil else { return }
             apiKeyChecksInFlight.remove(provider.id)
             apiKeyStatus[provider.id] = status
             persistAPIKeyStatus()

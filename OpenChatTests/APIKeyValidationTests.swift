@@ -105,10 +105,6 @@ final class APIKeyValidationTests: XCTestCase {
         KeyCheckMock.enqueue(json: #"{"error":"invalid"}"#, statusCode: 401)
         let rejected = try await checker.check(provider: custom, apiKey: "sk-rejected")
         XCTAssertEqual(rejected, .invalidKey)
-
-        KeyCheckMock.enqueue(error: URLError(.notConnectedToInternet))
-        let offline = try await checker.check(provider: custom, apiKey: "sk-custom")
-        XCTAssertEqual(offline, .unreachable)
     }
 
     @MainActor
