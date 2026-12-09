@@ -37,7 +37,7 @@ final class ChatViewModel {
         var message: String {
             var parts: [String] = []
             if requiresLockApproval {
-                parts.append("This chat is locked to the current model. Switch only if you want to approve a replacement.")
+                parts.append("This chat is locked to the current model. Switch to \(modelDisplayName) only if you want to approve a replacement.")
             }
             if omitsThreadImages {
                 parts.append(
