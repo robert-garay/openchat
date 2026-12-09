@@ -172,17 +172,7 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showingModelPicker) {
-            if let viewModel {
-                ModelPickerSheet(
-                    currentProviderID: conversation.providerID,
-                    currentModelID: conversation.modelID,
-                    isModelLocked: Binding(
-                        get: { conversation.isModelLocked },
-                        set: { viewModel.setModelLocked($0) }
-                    ),
-                    onSelect: viewModel.selectModel
-                )
-            }
+            modelPickerSheet
         }
         .sheet(isPresented: $showingNewSkill) {
             SkillEditorView(skill: nil, createdFromChatID: conversation.id)
@@ -221,32 +211,17 @@ struct ChatView: View {
         } message: {
             Text(viewModel?.pendingModelSwitch?.message ?? "")
         }
-        .alert(
-            viewModel?.sendNotice?.title ?? "Can't send",
-            isPresented: Binding(
-                get: { viewModel?.sendNotice != nil },
-                set: { if !$0 { viewModel?.dismissSendNotice() } }
-            )
-        ) {
-            Button("Cancel", role: .cancel) {
-                viewModel?.dismissSendNotice()
-            }
-            Button(viewModel?.sendNotice?.actionTitle ?? "OK") {
-                let notice = viewModel?.sendNotice
-                viewModel?.dismissSendNotice()
-                switch notice {
-                case .fixAPIKey(let providerID, _):
-                    fixingProvider = providerStore.provider(withID: providerID)
-                    if fixingProvider == nil {
-                        showingModelPicker = true
-                    }
-                case .modelUnavailable, .none:
+        .modifier(SendNoticeModifier(
+            notice: viewModel?.sendNotice,
+            onDismiss: { viewModel?.dismissSendNotice() },
+            onFixAPIKey: { providerID in
+                fixingProvider = providerStore.provider(withID: providerID)
+                if fixingProvider == nil {
                     showingModelPicker = true
                 }
-            }
-        } message: {
-            Text(viewModel?.sendNotice?.message ?? "")
-        }
+            },
+            onChooseModel: { showingModelPicker = true }
+        ))
         .sheet(item: $fixingProvider) { provider in
             NavigationStack {
                 ProviderDetailView(provider: provider)
@@ -290,6 +265,21 @@ struct ChatView: View {
         }
         .onDisappear {
             BackgroundGenerationService.shared.clearVisibleConversationID(ifEquals: conversation.id)
+        }
+    }
+
+    @ViewBuilder
+    private var modelPickerSheet: some View {
+        if let viewModel {
+            ModelPickerSheet(
+                currentProviderID: conversation.providerID,
+                currentModelID: conversation.modelID,
+                isModelLocked: Binding(
+                    get: { conversation.isModelLocked },
+                    set: { viewModel.setModelLocked($0) }
+                ),
+                onSelect: viewModel.selectModel
+            )
         }
     }
 
@@ -781,5 +771,36 @@ private struct TemporaryChatBanner: View {
             .padding(.horizontal, Theme.contentPadding)
             .padding(.vertical, 10)
             .background(.bar)
+    }
+}
+
+private struct SendNoticeModifier: ViewModifier {
+    let notice: SendNotice?
+    let onDismiss: () -> Void
+    let onFixAPIKey: (String) -> Void
+    let onChooseModel: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert(
+            notice?.title ?? "Can't send",
+            isPresented: Binding(
+                get: { notice != nil },
+                set: { if !$0 { onDismiss() } }
+            )
+        ) {
+            Button("Cancel", role: .cancel, action: onDismiss)
+            Button(notice?.actionTitle ?? "OK") {
+                let current = notice
+                onDismiss()
+                switch current {
+                case .fixAPIKey(let providerID, _):
+                    onFixAPIKey(providerID)
+                case .modelUnavailable, .none:
+                    onChooseModel()
+                }
+            }
+        } message: {
+            Text(notice?.message ?? "")
+        }
     }
 }
