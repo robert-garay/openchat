@@ -11,6 +11,8 @@ final class ChatViewModel {
     var pendingAttachments: [ChatImageAttachment] = []
     var pendingDocumentAttachments: [ChatDocumentAttachment] = []
     var capabilityWarning: String?
+    /// Set when Send cannot start. The composer is left unchanged.
+    var sendNotice: SendNotice?
     /// Non-vision model pick awaiting user confirmation when the thread (or composer) has images.
     private(set) var pendingModelSwitch: PendingModelSwitch?
     var pendingMemoryProposalsByMessageID: [UUID: [MemoryProposal]] = [:]
@@ -30,9 +32,13 @@ final class ChatViewModel {
         var clearsPendingAttachments: Bool
         var omitsThreadImages: Bool
         var omitsThreadDocuments: Bool
+        var requiresLockApproval: Bool
 
         var message: String {
             var parts: [String] = []
+            if requiresLockApproval {
+                parts.append("This chat is locked to the current model. Switch to \(modelDisplayName) only if you want to approve a replacement.")
+            }
             if omitsThreadImages {
                 parts.append(
                     "\(modelDisplayName) can’t process images. Photos already in this chat stay visible but won’t be sent until you switch back to a vision model."
@@ -52,7 +58,7 @@ final class ChatViewModel {
 
     internal let conversation: Conversation
     internal let modelContext: ModelContext
-    private let providerStore: ProviderStore
+    let providerStore: ProviderStore
     private let webSearchStore: WebSearchStore
     internal let rulesStore: RulesStore
     internal let memoryStore: MemoryStore
@@ -303,7 +309,8 @@ final class ChatViewModel {
         let omitsThreadImages = !targetSupportsVision && hasThreadImages && leavingVision
         let omitsThreadDocuments = !targetSupportsFiles && hasThreadDocuments && leavingFiles
 
-        let needsConfirmation = omitsThreadImages || omitsThreadDocuments || clearsPendingAttachments
+        let requiresLockApproval = conversation.isModelLocked
+        let needsConfirmation = requiresLockApproval || omitsThreadImages || omitsThreadDocuments || clearsPendingAttachments
         if needsConfirmation {
             pendingModelSwitch = PendingModelSwitch(
                 providerID: providerID,
@@ -311,7 +318,8 @@ final class ChatViewModel {
                 modelDisplayName: model?.displayName ?? "This model",
                 clearsPendingAttachments: clearsPendingAttachments,
                 omitsThreadImages: omitsThreadImages,
-                omitsThreadDocuments: omitsThreadDocuments
+                omitsThreadDocuments: omitsThreadDocuments,
+                requiresLockApproval: requiresLockApproval
             )
             return
         }
@@ -423,6 +431,8 @@ final class ChatViewModel {
         }
     }
 
+    /// The only place a chat's stored provider and model change after the chat is created.
+    /// Catalog refresh must not call this. Callers are confirmed picker selections.
     private func applyModelSelection(providerID: String, modelID: String, clearPendingAttachments: Bool) {
         conversation.providerID = providerID
         conversation.modelID = modelID
@@ -432,24 +442,30 @@ final class ChatViewModel {
             pendingAttachments = []
             pendingDocumentAttachments = []
         }
+        try? modelContext.save()
     }
 
     // Proposal action/capture helpers live in ChatViewModel+Proposals.swift.
 
     func send() {
+        switch SendPreflight.evaluate(sendInput()) {
+        case .ignore:
+            return
+        case .capability(let message):
+            capabilityWarning = message
+            return
+        case .blocked(let notice):
+            keepUnsentDraft()
+            sendNotice = notice
+            Haptics.warning()
+            return
+        case .proceed:
+            break
+        }
+
         let rawText = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
         let images = pendingAttachments
         let documents = pendingDocumentAttachments
-        guard !rawText.isEmpty || !images.isEmpty || !documents.isEmpty, !isStreaming else { return }
-
-        if !images.isEmpty, !supportsVision {
-            capabilityWarning = ChatServiceError.modelLacksVision.errorDescription
-            return
-        }
-        if !documents.isEmpty, !supportsFiles {
-            capabilityWarning = ChatServiceError.modelLacksFiles.errorDescription
-            return
-        }
 
         let skills = fetchSkillMatches()
         let resolution = SkillResolver.resolve(text: rawText, skills: skills)
@@ -538,6 +554,11 @@ final class ChatViewModel {
 
     func regenerateLastReply() {
         guard !isStreaming else { return }
+        if let notice = modelAvailabilityNotice() {
+            sendNotice = notice
+            Haptics.warning()
+            return
+        }
         let sorted = conversation.sortedMessages
         guard let last = sorted.last, last.role == .assistant else { return }
         modelContext.delete(last)
@@ -627,7 +648,7 @@ final class ChatViewModel {
         if let immediateError {
             assistantMessage.isStreaming = false
             assistantMessage.completedAt = .now
-            assistantMessage.errorMessage = ChatServiceError.userFacingMessage(for: immediateError)
+            assistantMessage.record(ChatErrorCard.classify(immediateError))
             conversation.updatedAt = .now
             try? modelContext.save()
             return

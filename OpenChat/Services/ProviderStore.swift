@@ -67,18 +67,29 @@ final class ProviderStore {
     private(set) var visionOverrides: [String: Bool] = [:]
 
     private let balanceClient: ProviderBalanceClient
+    private let apiKeyChecker: APIKeyChecker
+    private let apiKeyStatusDefaultsKey = "com.openchat.apiKeyStatus"
+    /// Latest key check per provider. The key itself is never stored here.
+    private(set) var apiKeyStatus: [String: APIKeyCheckStatus] = [:]
+    private(set) var apiKeyChecksInFlight: Set<String> = []
+    private var apiKeyCheckTasks: [String: Task<Void, Never>] = [:]
+    /// Identifies the check that currently owns the spinner for a provider.
+    private var apiKeyCheckIDs: [String: UUID] = [:]
 
     init(
         defaults: UserDefaults = .standard,
         openRouterClient: OpenRouterModelsClient = OpenRouterModelsClient(),
         modelsClient: ProviderModelsClient = ProviderModelsClient(),
-        balanceClient: ProviderBalanceClient = ProviderBalanceClient()
+        balanceClient: ProviderBalanceClient = ProviderBalanceClient(),
+        apiKeyChecker: APIKeyChecker = .live()
     ) {
         self.defaults = defaults
         self.openRouterClient = openRouterClient
         self.modelsClient = modelsClient
         self.balanceClient = balanceClient
+        self.apiKeyChecker = apiKeyChecker
         load()
+        loadAPIKeyStatus()
         loadOpenRouterCache()
         loadLiveModelCaches()
         loadModelUsageCounts()
@@ -121,12 +132,24 @@ final class ProviderStore {
         KeychainStore.set(apiKey, forKey: provider.id)
         credentialsEpoch &+= 1
         refreshModels(for: provider, force: true)
+        beginAPIKeyCheck(for: provider, apiKey: apiKey)
     }
 
     func removeAPIKey(for provider: ConfiguredProvider) {
         KeychainStore.remove(provider.id)
         credentialsEpoch &+= 1
         clearBalance(for: provider)
+        cancelAPIKeyCheck(for: provider.id)
+    }
+
+    func apiKeyNeedsAttention(_ providerID: String) -> Bool {
+        apiKeyStatus[providerID]?.needsAttention == true
+    }
+
+    /// Runs the key check again. No-op when the provider has no saved key.
+    func recheckAPIKey(for provider: ConfiguredProvider) {
+        guard let apiKey = apiKey(for: provider) else { return }
+        beginAPIKeyCheck(for: provider, apiKey: apiKey)
     }
 
     // MARK: - Balance
@@ -695,5 +718,55 @@ final class ProviderStore {
 
     private func persistVisionOverrides() {
         defaults.set(visionOverrides, forKey: visionOverridesKey)
+    }
+}
+
+extension ProviderStore {
+    fileprivate func beginAPIKeyCheck(for provider: ConfiguredProvider, apiKey: String) {
+        guard provider.requiresAPIKey else { return }
+        let checkID = UUID()
+        apiKeyCheckTasks[provider.id]?.cancel()
+        apiKeyCheckIDs[provider.id] = checkID
+        apiKeyChecksInFlight.insert(provider.id)
+        let checker = apiKeyChecker
+        apiKeyCheckTasks[provider.id] = Task { [weak self] in
+            let status: APIKeyCheckStatus
+            do {
+                status = try await checker.check(provider: provider, apiKey: apiKey)
+            } catch is CancellationError {
+                guard let self, self.apiKeyCheckIDs[provider.id] == checkID else { return }
+                self.apiKeyChecksInFlight.remove(provider.id)
+                return
+            } catch {
+                status = .unreachable
+            }
+            guard let self, !Task.isCancelled, self.apiKeyCheckIDs[provider.id] == checkID else { return }
+            guard self.provider(withID: provider.id) != nil else { return }
+            self.apiKeyChecksInFlight.remove(provider.id)
+            self.apiKeyStatus[provider.id] = status
+            self.persistAPIKeyStatus()
+        }
+    }
+
+    fileprivate func cancelAPIKeyCheck(for providerID: String) {
+        apiKeyCheckTasks[providerID]?.cancel()
+        apiKeyCheckTasks[providerID] = nil
+        apiKeyCheckIDs[providerID] = nil
+        apiKeyChecksInFlight.remove(providerID)
+        apiKeyStatus[providerID] = nil
+        persistAPIKeyStatus()
+    }
+
+    fileprivate func loadAPIKeyStatus() {
+        guard let data = defaults.data(forKey: apiKeyStatusDefaultsKey),
+              let decoded = try? JSONDecoder().decode([String: APIKeyCheckStatus].self, from: data) else {
+            return
+        }
+        apiKeyStatus = decoded
+    }
+
+    fileprivate func persistAPIKeyStatus() {
+        guard let data = try? JSONEncoder().encode(apiKeyStatus) else { return }
+        defaults.set(data, forKey: apiKeyStatusDefaultsKey)
     }
 }

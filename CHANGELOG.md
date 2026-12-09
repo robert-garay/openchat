@@ -9,7 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Per-chat **Lock this model** in Choose a Model, with a lock on the chat toolbar. A locked chat keeps its provider and exact model until you unlock it or approve a replacement. If that model disappears, Send stays blocked and the draft remains in the composer.
+- Assistant replies show the model that answered next to the duration. Tap it, or long-press, for Message details (provider, requested model, returned model, response id, request id, duration) with copy. The line is highlighted when the returned model differs from the one you asked for.
+- Saving or editing a provider API key runs a short check and shows Connected, Invalid key, or Can't reach provider. An invalid key can still be saved and is marked on the provider in Settings.
 - Per-model **Reads images** override in the model picker (long-press) and provider detail help text, plus a quick **Allow images for this model** action when sending is blocked by capability detection.
+
+### Fixed
+
+- Send no longer clears the composer before it knows the provider, model, and API key are ready. If a request fails after it is posted, Edit puts that message back in the composer.
+- Failed replies show a one-line cause and one action: Fix API key, Choose a model, Try again, or Retry.
 
 ### Fixed
 

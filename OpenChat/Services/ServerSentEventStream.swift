@@ -9,13 +9,18 @@ import Foundation
 /// billed. Once a payload has been yielded, a subsequent transient failure
 /// is surfaced as `ChatServiceError.connectionDropped` rather than retried,
 /// so callers can decide how to resume (see `BackgroundGenerationService`).
+struct SSEServerEvent: Equatable, Sendable {
+    var data: String
+    var requestID: String?
+}
+
 enum ServerSentEventStream {
     static func dataPayloads(
         for request: URLRequest,
         session: URLSession,
         retryPolicy: RetryPolicy = .costSensitive,
         networkMonitor: NetworkMonitor = .shared
-    ) -> AsyncThrowingStream<String, Error> {
+    ) -> AsyncThrowingStream<SSEServerEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 var hasYieldedAny = false
@@ -33,6 +38,7 @@ enum ServerSentEventStream {
                             throw ChatServiceError.http(status: http.statusCode, body: errorBody)
                         }
 
+                        let requestID = (response as? HTTPURLResponse).flatMap(ProviderRequestID.value(in:))
                         for try await line in bytes.lines {
                             try Task.checkCancellation()
                             guard let payload = Self.payload(fromSSELine: line) else { continue }
@@ -41,7 +47,7 @@ enum ServerSentEventStream {
                                 return
                             }
                             hasYieldedAny = true
-                            continuation.yield(payload)
+                            continuation.yield(SSEServerEvent(data: payload, requestID: requestID))
                         }
                         continuation.finish()
                         return

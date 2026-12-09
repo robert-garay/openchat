@@ -6,6 +6,7 @@ struct ProviderKeyEntryView: View {
 
     @Environment(ProviderStore.self) private var providerStore
     @State private var apiKey: String = ""
+    @State private var savedProviderID: String?
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
@@ -33,6 +34,20 @@ struct ProviderKeyEntryView: View {
                     Link("Get an API key from \(template.name) →", destination: url)
                 }
             }
+
+            if let savedProviderID {
+                Section {
+                    APIKeyCheckStatusRow(
+                        status: providerStore.apiKeyStatus[savedProviderID],
+                        isChecking: providerStore.apiKeyChecksInFlight.contains(savedProviderID),
+                        onRetry: {
+                            if let provider = providerStore.provider(withID: savedProviderID) {
+                                providerStore.recheckAPIKey(for: provider)
+                            }
+                        }
+                    )
+                }
+            }
         }
         .providerToolbarTitle(
             template.name,
@@ -42,9 +57,14 @@ struct ProviderKeyEntryView: View {
         )
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") { save() }
-                    .fontWeight(.semibold)
-                    .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                if savedProviderID == nil {
+                    Button("Save") { save() }
+                        .fontWeight(.semibold)
+                        .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                } else {
+                    Button("Done") { onSaved() }
+                        .fontWeight(.semibold)
+                }
             }
         }
         .onAppear { fieldFocused = true }
@@ -56,7 +76,7 @@ struct ProviderKeyEntryView: View {
         let provider = ConfiguredProvider.fromTemplate(template)
         providerStore.addFromTemplate(template)
         providerStore.setAPIKey(trimmed, for: provider)
+        savedProviderID = provider.id
         Haptics.success()
-        onSaved()
     }
 }

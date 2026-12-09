@@ -3,6 +3,7 @@ import SwiftUI
 struct ModelPickerSheet: View {
     let currentProviderID: String
     let currentModelID: String
+    @Binding var isModelLocked: Bool
     let onSelect: (String, String) -> Void
 
     @Environment(ProviderStore.self) private var providerStore
@@ -100,6 +101,25 @@ struct ModelPickerSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(currentModelName)
+                            .foregroundStyle(.primary)
+                        Text(currentModelCaption)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Toggle("Lock this model", isOn: Binding(
+                        get: { isModelLocked },
+                        set: { newValue in
+                            isModelLocked = newValue
+                            Haptics.light()
+                        }
+                    ))
+                } header: {
+                    Text("This chat")
+                }
+
                 if isInitialLoading {
                     Section {
                         HStack(spacing: 10) {
@@ -153,6 +173,18 @@ struct ModelPickerSheet: View {
         .task {
             providerStore.refreshModelsIfNeeded(force: true)
         }
+    }
+
+    private var currentModelName: String {
+        providerStore.model(providerID: currentProviderID, modelID: currentModelID)?.displayName ?? currentModelID
+    }
+
+    private var currentModelCaption: String {
+        let providerName = providerStore.provider(withID: currentProviderID)?.name ?? "This provider"
+        if isModelLocked {
+            return "\(providerName) · locked to this ID"
+        }
+        return providerName
     }
 
     private func matchesFilters(model: AIModel, providerName: String, query: String) -> Bool {

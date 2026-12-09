@@ -27,6 +27,9 @@ final class Conversation {
     var draftAttachmentsData: Data?
     /// Persisted raw value of `EffortLevel` for this chat. Defaults to `medium`.
     var effortLevelRawValue: String = EffortLevel.default.rawValue
+    /// Pins this chat to `providerID` and the exact `modelID`.
+    /// Defaults to false so existing stores pick the column up in a lightweight migration.
+    var isModelLocked: Bool = false
     /// Persisted reasoning/thinking toggle. Meaningful for models/providers that
     /// expose a separate thinking on/off parameter (e.g. OpenRouter `reasoning.enabled`,
     /// DeepSeek `thinking.type`). For providers that encode "off" as an effort level

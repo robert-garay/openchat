@@ -148,6 +148,8 @@ struct AnthropicToolPayload: Encodable {
 }
 
 struct AnthropicMessagesResponse: Decodable {
+    var id: String?
+    var model: String?
     var content: [ContentBlock]?
 
     struct ContentBlock: Decodable {
@@ -175,13 +177,18 @@ struct AnthropicStreamEvent: Decodable {
         var id: String?
         var name: String?
     }
+    struct Message: Decodable {
+        var id: String?
+        var model: String?
+    }
     var type: String
     var delta: Delta?
     var index: Int?
     var contentBlock: ContentBlock?
+    var message: Message?
 
     enum CodingKeys: String, CodingKey {
-        case type, delta, index
+        case type, delta, index, message
         case contentBlock = "content_block"
     }
 }

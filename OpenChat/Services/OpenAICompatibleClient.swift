@@ -191,6 +191,9 @@ struct OpenAICompatibleClient: ChatCompletionClient {
             images = GeneratedImageDeduper.unique(from: extracted.images)
         }
 
+        if let metadata = result.metadata, !metadata.isEmpty {
+            continuation.yield(.metadata(metadata))
+        }
         if !text.isEmpty {
             continuation.yield(.text(text))
         }
@@ -254,10 +257,12 @@ struct OpenAICompatibleClient: ChatCompletionClient {
         images.append(contentsOf: message.content.inlineImages)
         images = GeneratedImageDeduper.unique(from: images)
 
+        let requestID = (response as? HTTPURLResponse).flatMap(ProviderRequestID.value(in:))
         return ChatCompletionResult(
             text: message.content.text,
             toolCalls: toolCalls,
-            images: images
+            images: images,
+            metadata: ChatResponseMetadata(model: decoded.model, responseID: decoded.id, requestID: requestID)
         )
     }
 
@@ -317,11 +322,18 @@ struct OpenAICompatibleClient: ChatCompletionClient {
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
 
         var accumulator = OpenAIToolCallAccumulator()
+        var metadata = ResponseMetadataAccumulator()
 
         let upstream = ServerSentEventStream.dataPayloads(for: request, session: session)
-        for try await payload in upstream {
-            guard let data = payload.data(using: .utf8) else { continue }
+        for try await event in upstream {
+            if let fresh = metadata.fresh(ChatResponseMetadata(requestID: event.requestID)) {
+                continuation.yield(.metadata(fresh))
+            }
+            guard let data = event.data.data(using: .utf8) else { continue }
             guard let chunk = try? JSONDecoder().decode(OpenAIChunk.self, from: data) else { continue }
+            if let fresh = metadata.fresh(ChatResponseMetadata(model: chunk.model, responseID: chunk.id)) {
+                continuation.yield(.metadata(fresh))
+            }
             let delta = chunk.choices?.first?.delta
 
             if let toolCallDeltas = delta?.toolCalls, !toolCallDeltas.isEmpty {

@@ -17,6 +17,7 @@ struct ChatView: View {
     @Query(sort: \Skill.name) private var skills: [Skill]
     @State private var viewModel: ChatViewModel?
     @State private var showingModelPicker = false
+    @State private var fixingProvider: ConfiguredProvider?
     @State private var showingNewSkill = false
     @State private var showingVoiceMode = false
     /// Shared with the message list so Send re-attaches follow-to-bottom.
@@ -33,7 +34,15 @@ struct ChatView: View {
                     ChatMessageListView(
                         conversation: conversation,
                         viewModel: viewModel,
-                        stickToBottom: $stickToBottom
+                        stickToBottom: $stickToBottom,
+                        onFixAPIKey: { providerID in
+                            if let provider = providerStore.provider(withID: providerID) {
+                                fixingProvider = provider
+                            } else {
+                                showingModelPicker = true
+                            }
+                        },
+                        onChooseModel: { showingModelPicker = true }
                     )
 
                     if conversation.messages.isEmpty {
@@ -110,6 +119,12 @@ struct ChatView: View {
                                     cornerRadius: 4
                                 )
                             }
+                            if conversation.isModelLocked {
+                                Image(systemName: "lock.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("Locked")
+                            }
                             Text(viewModel.currentModel?.displayName ?? "Choose Model")
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(1)
@@ -125,7 +140,9 @@ struct ChatView: View {
                         .foregroundStyle(.primary)
                     }
                     .accessibilityLabel(
-                        "Model: \(viewModel.currentModel?.displayName ?? "Choose Model")"
+                        conversation.isModelLocked
+                            ? "Model locked: \(viewModel.currentModel?.displayName ?? conversation.modelID)"
+                            : "Model: \(viewModel.currentModel?.displayName ?? "Choose Model")"
                     )
                     .accessibilityHint("Opens the model picker")
                 }
@@ -155,13 +172,7 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showingModelPicker) {
-            if let viewModel {
-                ModelPickerSheet(
-                    currentProviderID: conversation.providerID,
-                    currentModelID: conversation.modelID,
-                    onSelect: viewModel.selectModel
-                )
-            }
+            modelPickerSheet
         }
         .sheet(isPresented: $showingNewSkill) {
             SkillEditorView(skill: nil, createdFromChatID: conversation.id)
@@ -199,6 +210,22 @@ struct ChatView: View {
             }
         } message: {
             Text(viewModel?.pendingModelSwitch?.message ?? "")
+        }
+        .modifier(SendNoticeModifier(
+            notice: viewModel?.sendNotice,
+            onDismiss: { viewModel?.dismissSendNotice() },
+            onFixAPIKey: { providerID in
+                fixingProvider = providerStore.provider(withID: providerID)
+                if fixingProvider == nil {
+                    showingModelPicker = true
+                }
+            },
+            onChooseModel: { showingModelPicker = true }
+        ))
+        .sheet(item: $fixingProvider) { provider in
+            NavigationStack {
+                ProviderDetailView(provider: provider)
+            }
         }
         .overlay(alignment: .top) {
             if let viewModel, let message = viewModel.compactStatusMessage {
@@ -238,6 +265,21 @@ struct ChatView: View {
         }
         .onDisappear {
             BackgroundGenerationService.shared.clearVisibleConversationID(ifEquals: conversation.id)
+        }
+    }
+
+    @ViewBuilder
+    private var modelPickerSheet: some View {
+        if let viewModel {
+            ModelPickerSheet(
+                currentProviderID: conversation.providerID,
+                currentModelID: conversation.modelID,
+                isModelLocked: Binding(
+                    get: { conversation.isModelLocked },
+                    set: { viewModel.setModelLocked($0) }
+                ),
+                onSelect: viewModel.selectModel
+            )
         }
     }
 
@@ -340,6 +382,8 @@ private struct ChatMessageListView: View {
     let conversation: Conversation
     let viewModel: ChatViewModel
     @Binding var stickToBottom: Bool
+    var onFixAPIKey: (String) -> Void = { _ in }
+    var onChooseModel: () -> Void = {}
 
     /// True while the user is dragging/decelerating the message list.
     @State private var isInteractivelyScrolling = false
@@ -475,6 +519,28 @@ private struct ChatMessageListView: View {
         }
     }
 
+    private func canRestoreDraft(for message: ChatMessage) -> Bool {
+        guard message.role == .user, !viewModel.isStreaming else { return false }
+        let sorted = conversation.sortedMessages
+        guard sorted.count >= 2 else { return false }
+        let assistant = sorted[sorted.count - 1]
+        let user = sorted[sorted.count - 2]
+        return assistant.role == .assistant
+            && assistant.errorMessage != nil
+            && user.id == message.id
+    }
+
+    private func handleErrorAction(for message: ChatMessage) {
+        switch message.errorAction ?? .retry {
+        case .fixAPIKey:
+            onFixAPIKey(message.providerID ?? conversation.providerID)
+        case .chooseModel:
+            onChooseModel()
+        case .tryAgain, .retry:
+            viewModel.regenerateLastReply()
+        }
+    }
+
     private func messageRow(_ message: ChatMessage, lastMessageID: UUID?) -> some View {
         MessageBubbleView(
             message: message,
@@ -508,7 +574,15 @@ private struct ChatMessageListView: View {
             canEdit: !viewModel.isStreaming,
             onBeginEdit: {
                 viewModel.beginEditing(message)
-            }
+            },
+            canRestoreDraft: canRestoreDraft(for: message),
+            onRestoreDraft: {
+                viewModel.restoreFailedDraft()
+            },
+            onErrorAction: {
+                handleErrorAction(for: message)
+            },
+            providerName: viewModel.provider(for: message)?.name
         )
     }
 
@@ -697,5 +771,36 @@ private struct TemporaryChatBanner: View {
             .padding(.horizontal, Theme.contentPadding)
             .padding(.vertical, 10)
             .background(.bar)
+    }
+}
+
+private struct SendNoticeModifier: ViewModifier {
+    let notice: SendNotice?
+    let onDismiss: () -> Void
+    let onFixAPIKey: (String) -> Void
+    let onChooseModel: () -> Void
+
+    func body(content: Content) -> some View {
+        content.alert(
+            notice?.title ?? "Can't send",
+            isPresented: Binding(
+                get: { notice != nil },
+                set: { if !$0 { onDismiss() } }
+            )
+        ) {
+            Button("Cancel", role: .cancel, action: onDismiss)
+            Button(notice?.actionTitle ?? "OK") {
+                let current = notice
+                onDismiss()
+                switch current {
+                case .fixAPIKey(let providerID, _):
+                    onFixAPIKey(providerID)
+                case .modelUnavailable, .none:
+                    onChooseModel()
+                }
+            }
+        } message: {
+            Text(notice?.message ?? "")
+        }
     }
 }

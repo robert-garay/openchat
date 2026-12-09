@@ -9,6 +9,9 @@ struct APIKeySettingsSection: View {
     var helpURL: URL? = nil
     var helpProviderName: String? = nil
     var allowsRemove: Bool = true
+    var checkStatus: APIKeyCheckStatus? = nil
+    var isCheckingKey: Bool = false
+    var onRetryKeyCheck: (() -> Void)? = nil
     var onRequestReplace: () -> Void
     var onRequestRemove: (() -> Void)? = nil
 
@@ -18,6 +21,13 @@ struct APIKeySettingsSection: View {
         Section {
             if let redactedKey {
                 savedKeyRow(redactedKey)
+                if isCheckingKey || checkStatus != nil {
+                    APIKeyCheckStatusRow(
+                        status: checkStatus,
+                        isChecking: isCheckingKey,
+                        onRetry: { onRetryKeyCheck?() }
+                    )
+                }
 
                 Button(action: onRequestReplace) {
                     Label("Replace Key", systemImage: "arrow.triangle.2.circlepath")
@@ -71,6 +81,37 @@ struct APIKeySettingsSection: View {
         .accessibilityLabel("API key")
         .accessibilityValue(redacted)
         .accessibilityHint("Double tap to replace key")
+    }
+}
+
+struct APIKeyCheckStatusRow: View {
+    let status: APIKeyCheckStatus?
+    let isChecking: Bool
+    var onRetry: () -> Void
+
+    var body: some View {
+        if isChecking {
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Checking key…")
+                    .foregroundStyle(.secondary)
+            }
+        } else if let status {
+            HStack(spacing: 8) {
+                Image(systemName: status == .connected ? "checkmark.circle" : "exclamationmark.triangle")
+                    .foregroundStyle(status == .connected ? Color.secondary : Color.orange)
+                    .accessibilityHidden(true)
+                Text(status.label)
+                    .foregroundStyle(status == .connected ? Color.secondary : Color.primary)
+                Spacer(minLength: 8)
+                if status == .unreachable {
+                    Button("Retry", action: onRetry)
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(status.label)
+        }
     }
 }
 

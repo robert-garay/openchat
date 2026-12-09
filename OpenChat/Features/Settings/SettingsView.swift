@@ -27,6 +27,12 @@ struct SettingsView: View {
                                     size: 30
                                 )
                                 Text(provider.name)
+                                Spacer(minLength: 8)
+                                if providerStore.apiKeyNeedsAttention(provider.id) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                        .accessibilityLabel("API key needs attention")
+                                }
                             }
                         }
                     }

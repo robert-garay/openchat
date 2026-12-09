@@ -190,6 +190,8 @@ struct OpenAICompletionResponse: Decodable {
         }
         var message: Message?
     }
+    var id: String?
+    var model: String?
     var choices: [Choice]?
 }
 
@@ -290,6 +292,8 @@ struct OpenAIChunk: Decodable {
         }
         var delta: Delta?
     }
+    var id: String?
+    var model: String?
     var choices: [Choice]?
 }
 

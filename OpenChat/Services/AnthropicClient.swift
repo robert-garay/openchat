@@ -133,6 +133,9 @@ struct AnthropicClient: ChatCompletionClient {
                 continue
             }
 
+            if let metadata = result.metadata, !metadata.isEmpty {
+                continuation.yield(.metadata(metadata))
+            }
             if !result.text.isEmpty {
                 continuation.yield(.text(result.text))
             }
@@ -205,7 +208,12 @@ struct AnthropicClient: ChatCompletionClient {
             }
         }
 
-        return ChatCompletionResult(text: textParts.joined(), toolCalls: toolCalls)
+        let requestID = (response as? HTTPURLResponse).flatMap(ProviderRequestID.value(in:))
+        return ChatCompletionResult(
+            text: textParts.joined(),
+            toolCalls: toolCalls,
+            metadata: ChatResponseMetadata(model: decoded.model, responseID: decoded.id, requestID: requestID)
+        )
     }
 
     // MARK: - Streaming text
@@ -258,11 +266,18 @@ struct AnthropicClient: ChatCompletionClient {
         )
 
         var accumulator = AnthropicToolCallAccumulator()
+        var metadata = ResponseMetadataAccumulator()
 
         let upstream = ServerSentEventStream.dataPayloads(for: request, session: session)
-        for try await payload in upstream {
-            guard let data = payload.data(using: .utf8) else { continue }
+        for try await serverEvent in upstream {
+            if let fresh = metadata.fresh(ChatResponseMetadata(requestID: serverEvent.requestID)) {
+                continuation.yield(.metadata(fresh))
+            }
+            guard let data = serverEvent.data.data(using: .utf8) else { continue }
             guard let event = try? JSONDecoder().decode(AnthropicStreamEvent.self, from: data) else { continue }
+            if let fresh = metadata.fresh(ChatResponseMetadata(model: event.message?.model, responseID: event.message?.id)) {
+                continuation.yield(.metadata(fresh))
+            }
 
             switch event.type {
             case "content_block_start":

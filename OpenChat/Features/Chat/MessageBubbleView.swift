@@ -23,6 +23,10 @@ struct MessageBubbleView: View {
     let onRetry: () -> Void
     var canEdit: Bool = false
     var onBeginEdit: (() -> Void)? = nil
+    var canRestoreDraft: Bool = false
+    var onRestoreDraft: (() -> Void)? = nil
+    var onErrorAction: (() -> Void)? = nil
+    var providerName: String? = nil
 
     #if canImport(UIKit)
     @State private var previewAttachment: ChatImageAttachment?
@@ -33,6 +37,7 @@ struct MessageBubbleView: View {
     #endif
     @State private var reviewingSkillProposal: SkillProposal?
     @State private var reviewingRuleProposal: RuleProposal?
+    @State private var showingDetails = false
 
     var body: some View {
         Group {
@@ -64,6 +69,16 @@ struct MessageBubbleView: View {
             }
         }
         #endif
+        .sheet(isPresented: $showingDetails) {
+            MessageDetailsSheet(
+                providerName: providerName,
+                requestedModel: message.modelID,
+                returnedModel: message.returnedModelID,
+                responseID: message.responseID,
+                requestID: message.requestID,
+                duration: responseTimeLabel
+            )
+        }
     }
 
     private var userBubble: some View {
@@ -107,6 +122,14 @@ struct MessageBubbleView: View {
                             }
                         }
                         #endif
+                }
+                if canRestoreDraft {
+                    Button("Edit") {
+                        onRestoreDraft?()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.borderless)
+                    .accessibilityHint("Puts this message back in the composer")
                 }
             }
         }
@@ -170,10 +193,22 @@ struct MessageBubbleView: View {
                             RegenerateChip(action: onRetry)
                         }
                         Spacer(minLength: 4)
-                        if let responseTimeLabel {
-                            Text(responseTimeLabel)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                        if let attributionLabel {
+                            Button {
+                                showingDetails = true
+                            } label: {
+                                Text(attributionLabel)
+                                    .font(.caption)
+                                    .foregroundStyle(modelMismatch ? Color.orange : Color.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Message details") { showingDetails = true }
+                            }
+                            .accessibilityLabel(
+                                modelMismatch ? "Answered by a different model, \(attributionLabel)" : attributionLabel
+                            )
+                            .accessibilityHint("Shows message details")
                         }
                     }
                 } else if isLastMessage && !message.isStreaming && message.errorMessage == nil {
@@ -206,11 +241,15 @@ struct MessageBubbleView: View {
                 }
 
                 if let errorMessage = message.errorMessage {
-                    VStack(alignment: .leading, spacing: 10) {
-                        StaticMarkdownMessageView(content: errorMessage)
-                        Button("Retry", action: onRetry)
-                            .font(.subheadline.weight(.semibold))
-                            .buttonStyle(.bordered)
+                    ChatErrorCardView(
+                        cause: ChatErrorCard.displayCause(errorMessage),
+                        actionTitle: (message.errorAction ?? .retry).title
+                    ) {
+                        if let onErrorAction {
+                            onErrorAction()
+                        } else {
+                            onRetry()
+                        }
                     }
                 }
             }
@@ -226,7 +265,19 @@ struct MessageBubbleView: View {
 
     private var responseTimeLabel: String? {
         guard let seconds = message.responseTimeSeconds else { return nil }
-        return String(format: "%.2fs", seconds)
+        return ReplyAttribution.durationText(seconds)
+    }
+
+    private var attributionLabel: String? {
+        ReplyAttribution.label(
+            returned: message.returnedModelID,
+            requested: message.modelID,
+            seconds: message.responseTimeSeconds
+        )
+    }
+
+    private var modelMismatch: Bool {
+        ReplyAttribution.mismatches(returned: message.returnedModelID, requested: message.modelID)
     }
 
     private var memoryConfirmationCard: some View {

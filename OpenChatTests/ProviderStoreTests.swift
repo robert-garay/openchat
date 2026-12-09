@@ -37,7 +37,8 @@ final class ProviderStoreTests: XCTestCase {
         ProviderStore(
             defaults: defaults,
             openRouterClient: OpenRouterModelsClient(session: session),
-            modelsClient: ProviderModelsClient(session: session)
+            modelsClient: ProviderModelsClient(session: session),
+            apiKeyChecker: .accepting
         )
     }
 
