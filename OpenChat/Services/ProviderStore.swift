@@ -73,6 +73,8 @@ final class ProviderStore {
     private(set) var apiKeyStatus: [String: APIKeyCheckStatus] = [:]
     private(set) var apiKeyChecksInFlight: Set<String> = []
     private var apiKeyCheckTasks: [String: Task<Void, Never>] = [:]
+    /// Identifies the check that currently owns the spinner for a provider.
+    private var apiKeyCheckIDs: [String: UUID] = [:]
 
     init(
         defaults: UserDefaults = .standard,
@@ -722,7 +724,9 @@ final class ProviderStore {
 extension ProviderStore {
     fileprivate func beginAPIKeyCheck(for provider: ConfiguredProvider, apiKey: String) {
         guard provider.requiresAPIKey else { return }
+        let checkID = UUID()
         apiKeyCheckTasks[provider.id]?.cancel()
+        apiKeyCheckIDs[provider.id] = checkID
         apiKeyChecksInFlight.insert(provider.id)
         let checker = apiKeyChecker
         apiKeyCheckTasks[provider.id] = Task { [weak self] in
@@ -730,21 +734,24 @@ extension ProviderStore {
             do {
                 status = try await checker.check(provider: provider, apiKey: apiKey)
             } catch is CancellationError {
-                self?.apiKeyChecksInFlight.remove(provider.id)
+                guard let self, self.apiKeyCheckIDs[provider.id] == checkID else { return }
+                self.apiKeyChecksInFlight.remove(provider.id)
                 return
             } catch {
                 status = .unreachable
             }
-            guard let self, !Task.isCancelled, provider(withID: provider.id) != nil else { return }
-            apiKeyChecksInFlight.remove(provider.id)
-            apiKeyStatus[provider.id] = status
-            persistAPIKeyStatus()
+            guard let self, !Task.isCancelled, self.apiKeyCheckIDs[provider.id] == checkID else { return }
+            guard self.provider(withID: provider.id) != nil else { return }
+            self.apiKeyChecksInFlight.remove(provider.id)
+            self.apiKeyStatus[provider.id] = status
+            self.persistAPIKeyStatus()
         }
     }
 
     fileprivate func cancelAPIKeyCheck(for providerID: String) {
         apiKeyCheckTasks[providerID]?.cancel()
         apiKeyCheckTasks[providerID] = nil
+        apiKeyCheckIDs[providerID] = nil
         apiKeyChecksInFlight.remove(providerID)
         apiKeyStatus[providerID] = nil
         persistAPIKeyStatus()

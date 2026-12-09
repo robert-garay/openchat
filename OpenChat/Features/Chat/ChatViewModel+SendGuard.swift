@@ -29,16 +29,16 @@ extension ChatViewModel {
             return
         }
 
+        guard assistant.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            beginEditing(user)
+            return
+        }
+
         composerText = user.content
         pendingAttachments = user.imageAttachments
         pendingDocumentAttachments = user.documentAttachments
         conversation.draftMessage = user.content
         conversation.draftAttachments = user.imageAttachments
-
-        guard assistant.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            try? modelContext.save()
-            return
-        }
 
         modelContext.delete(assistant)
         modelContext.delete(user)

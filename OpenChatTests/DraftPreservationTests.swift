@@ -121,7 +121,8 @@ final class DraftPreservationTests: XCTestCase {
 
         viewModel.restoreFailedDraft()
 
-        XCTAssertEqual(viewModel.composerText, "partial")
+        XCTAssertEqual(viewModel.composerText, "")
+        XCTAssertEqual(viewModel.editingMessage?.id, user.id)
         XCTAssertEqual(conversation.messages.count, 2)
     }
 

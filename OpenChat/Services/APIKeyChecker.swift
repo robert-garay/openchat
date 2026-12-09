@@ -57,36 +57,43 @@ struct APIKeyChecker: Sendable {
     static let accepting = APIKeyChecker(probe: { _, _ in }, timeout: .seconds(1))
 
     func check(provider: ConfiguredProvider, apiKey: String) async throws -> APIKeyCheckStatus {
+        try Task.checkCancellation()
         do {
             try await withThrowingTimeout(timeout) {
                 try Task.checkCancellation()
                 try await self.probe(provider, apiKey)
             }
+            try Task.checkCancellation()
             return .connected
         } catch is CancellationError {
-            throw CancellationError()
+            // The timeout cancels the probe, which can surface as cancellation
+            // even though the caller did not cancel. A real cancel still throws.
+            try Task.checkCancellation()
+            return .unreachable
         } catch {
             return APIKeyCheckStatus.classify(error)
         }
     }
 }
 
-private func withThrowingTimeout<T: Sendable>(
+private struct TimeoutTick: Sendable {}
+
+private func withThrowingTimeout(
     _ timeout: Duration,
-    operation: @escaping @Sendable () async throws -> T
-) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
+    operation: @escaping @Sendable () async throws -> Void
+) async throws {
+    try await withThrowingTaskGroup(of: TimeoutTick.self) { group in
         group.addTask {
             try await operation()
+            return TimeoutTick()
         }
         group.addTask {
             try await Task.sleep(for: timeout)
             throw URLError(.timedOut)
         }
-        guard let result = try await group.next() else {
+        guard try await group.next() != nil else {
             throw URLError(.timedOut)
         }
         group.cancelAll()
-        return result
     }
 }

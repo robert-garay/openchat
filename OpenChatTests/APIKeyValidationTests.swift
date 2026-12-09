@@ -62,6 +62,15 @@ final class APIKeyValidationTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 2)
     }
 
+    func testInnerCancellationWithoutAnOuterCancelIsUnreachable() async throws {
+        let checker = APIKeyChecker(
+            probe: { _, _ in throw CancellationError() },
+            timeout: .seconds(2)
+        )
+        let status = try await checker.check(provider: try openai(), apiKey: "sk-hidden")
+        XCTAssertEqual(status, .unreachable)
+    }
+
     func testCheckerCanBeCancelled() async throws {
         let checker = APIKeyChecker(
             probe: { _, _ in try await Task.sleep(for: .seconds(30)) },

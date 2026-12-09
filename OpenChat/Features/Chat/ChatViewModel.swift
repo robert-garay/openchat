@@ -442,6 +442,7 @@ final class ChatViewModel {
             pendingAttachments = []
             pendingDocumentAttachments = []
         }
+        try? modelContext.save()
     }
 
     // Proposal action/capture helpers live in ChatViewModel+Proposals.swift.
