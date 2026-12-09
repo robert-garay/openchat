@@ -84,11 +84,11 @@ extension ChatMessage {
         if returnedModelID == nil, let model = metadata.model {
             returnedModelID = model
         }
-        if responseID == nil, let responseID = metadata.responseID {
-            responseID = responseID
+        if responseID == nil, let value = metadata.responseID {
+            responseID = value
         }
-        if requestID == nil, let requestID = metadata.requestID {
-            requestID = requestID
+        if requestID == nil, let value = metadata.requestID {
+            requestID = value
         }
     }
 }
