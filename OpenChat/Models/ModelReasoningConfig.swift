@@ -31,6 +31,18 @@ struct ModelReasoningConfig: Codable, Hashable, Sendable {
         self.supportsMaxTokens = supportsMaxTokens
     }
 
+    // Providers may omit individual flags even when they return a reasoning object.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            supportedEfforts: try values.decodeIfPresent([String].self, forKey: .supportedEfforts) ?? [],
+            defaultEffort: try values.decodeIfPresent(String.self, forKey: .defaultEffort),
+            defaultEnabled: try values.decodeIfPresent(Bool.self, forKey: .defaultEnabled) ?? false,
+            isMandatory: try values.decodeIfPresent(Bool.self, forKey: .isMandatory) ?? false,
+            supportsMaxTokens: try values.decodeIfPresent(Bool.self, forKey: .supportsMaxTokens) ?? false
+        )
+    }
+
     private enum CodingKeys: String, CodingKey {
         case supportedEfforts = "supported_efforts"
         case defaultEffort = "default_effort"

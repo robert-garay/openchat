@@ -25,6 +25,27 @@ final class ProviderModelsClientTests: XCTestCase {
         XCTAssertEqual(models[3].capabilities, [.vision, .tools])
     }
 
+    func testPartialReasoningMetadataDoesNotDiscardTheCatalog() throws {
+        let json = Data("""
+        {"data": [
+            {"id": "custom/plain"},
+            {"id": "custom/effort", "reasoning": {
+                "mandatory": true, "supported_efforts": ["high", "low"], "default_effort": "low"
+            }},
+            {"id": "custom/budget", "reasoning": {
+                "default_enabled": true, "supports_max_tokens": true, "supported_efforts": null
+            }}
+        ]}
+        """.utf8)
+
+        let models = try ProviderModelsClient.decodeOpenAIModels(from: json)
+        XCTAssertEqual(models.map(\.reasoningConfig), [
+            nil,
+            ModelReasoningConfig(supportedEfforts: ["high", "low"], defaultEffort: "low", isMandatory: true),
+            ModelReasoningConfig(defaultEnabled: true, supportsMaxTokens: true)
+        ])
+    }
+
     func testDecodeOpenAIModelsUsesArchitectureMetadataWhenPresent() throws {
         let json = Data("""
         {
